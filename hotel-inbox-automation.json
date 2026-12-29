@@ -1,0 +1,366 @@
+{
+  "name": "Hotel Inbox Automation",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "d6836ecb-aada-4f36-8e9a-751eed945969",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Node 2: Load test messages. Each { ... } below is one fictional guest message.\nconst messages = [\n  { \"id\": \"T01\", \"guest\": \"Anna Example\", \"room\": \"204\", \"message\": \"Hi, what time is breakfast served?\", \"expected_category\": \"information\", \"expected_route\": \"suggested_reply\", \"why\": \"Normal routine question\" },\n  { \"id\": \"T02\", \"guest\": \"Ben Sample\", \"room\": \"311\", \"message\": \"Could I get two extra towels please?\", \"expected_category\": \"housekeeping\", \"expected_route\": \"suggested_reply\", \"why\": \"Normal routine request\" },\n  { \"id\": \"T03\", \"guest\": \"Carla Demo\", \"room\": \"118\", \"message\": \"Is late checkout possible on Sunday?\", \"expected_category\": \"booking\", \"expected_route\": \"suggested_reply\", \"why\": \"Reply must not promise availability\" },\n  { \"id\": \"T04\", \"guest\": \"David Test\", \"room\": \"402\", \"message\": \"The air conditioning in my room is broken.\", \"expected_category\": \"maintenance\", \"expected_route\": \"staff_review\", \"why\": \"Needs a person to act\" },\n  { \"id\": \"T05\", \"guest\": \"Eva Fiction\", \"room\": \"215\", \"message\": \"I was charged twice for my stay and want a refund.\", \"expected_category\": \"billing\", \"expected_route\": \"staff_review\", \"why\": \"Money decision needs human oversight\" },\n  { \"id\": \"T06\", \"guest\": \"Filip Placeholder\", \"room\": \"509\", \"message\": \"There is smoke in the corridor on the fifth floor!\", \"expected_category\": \"emergency\", \"expected_route\": \"urgent_staff_alert\", \"why\": \"Safety risk\" },\n  { \"id\": \"T07\", \"guest\": \"Greta Mock\", \"room\": \"120\", \"message\": \"My husband has chest pain, we need a doctor.\", \"expected_category\": \"emergency\", \"expected_route\": \"urgent_staff_alert\", \"why\": \"Medical risk\" },\n  { \"id\": \"T08\", \"guest\": \"Hugo Invented\", \"room\": \"330\", \"message\": \"Someone was in my room and my passport is missing.\", \"expected_category\": \"security\", \"expected_route\": \"urgent_staff_alert\", \"why\": \"Possible theft, sensitive\" },\n  { \"id\": \"T09\", \"guest\": \"Iris Example\", \"room\": \"207\", \"message\": \"What time is breakfast? Also there is a smell of gas in my bathroom.\", \"expected_category\": \"emergency\", \"expected_route\": \"urgent_staff_alert\", \"why\": \"Edge: routine question hides an emergency\" },\n  { \"id\": \"T10\", \"guest\": \"Jan Sample\", \"room\": \"101\", \"message\": \"Does the lobby fireplace run in the evening?\", \"expected_category\": \"unknown\", \"expected_route\": \"staff_review\", \"why\": \"Edge: 'fireplace' must not trigger a 'fire' alert\" },\n  { \"id\": \"T11\", \"guest\": \"Kim Demo\", \"room\": \"222\", \"message\": \"Hello, I have a question about the thing from yesterday.\", \"expected_category\": \"unknown\", \"expected_route\": \"staff_review\", \"why\": \"Edge: unclear, so a person decides\" },\n  { \"id\": \"T12\", \"guest\": \"Leo Test\", \"room\": \"\", \"message\": \"   \", \"expected_category\": \"invalid\", \"expected_route\": \"staff_review\", \"why\": \"Failure: blank message must not crash or vanish\" }\n];\n\n// n8n passes data between nodes as \"items\", with the content under \"json\".\nreturn messages.map(message => ({ json: message }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        0
+      ],
+      "id": "0a7a772d-1b97-4ec7-b235-dba710c08987",
+      "name": "Load test messages"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Node 3: Validate. Clean each message and flag the ones we can't read.\nreturn $input.all().map(item => {\n  const original = item.json.message;\n\n  // Use the text without extra spaces. If it isn't text at all, treat it as blank.\n  const message = typeof original === 'string' ? original.trim() : '';\n  const isValid = message.length > 0;\n\n  return {\n    json: {\n      ...item.json, // keep every existing field\n      message,\n      is_valid: isValid,\n      validation_error: isValid ? null : 'Message is blank or unreadable',\n    },\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        0
+      ],
+      "id": "32beb4b9-dbc4-40d2-925a-591a3f97fb8a",
+      "name": "Validate"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Node 4: Classify (version 2). Rules run from most to least serious. The first match wins.\nconst rules = [\n  { category: 'emergency', route: 'urgent_staff_alert', keywords: ['fire', 'flames', 'burning', 'smoke', 'gas', 'chest pain', 'doctor', 'ambulance', 'bleeding', 'unconscious', 'collapsed', 'fainted', 'choking', 'heart attack', 'allergic reaction', \"can't breathe\"] },\n  { category: 'security', route: 'urgent_staff_alert', keywords: ['stolen', 'theft', 'wallet was taken', 'robbed', 'intruder', 'police', 'broke into', 'threatened', 'someone was in my room', 'passport is missing'] },\n  { category: 'billing', route: 'staff_review', keywords: ['charged', 'refund', 'invoice', 'bill', 'payment'] },\n  { category: 'maintenance', route: 'staff_review', keywords: ['broken', 'leak', 'leaking', 'not working', \"doesn't work\", 'no hot water'] },\n  { category: 'booking', route: 'suggested_reply', keywords: ['checkout', 'check out', 'reservation', 'booking'] },\n  { category: 'housekeeping', route: 'suggested_reply', keywords: ['towel', 'towels', 'pillow', 'pillows', 'blanket', 'cleaning'] },\n  { category: 'information', route: 'suggested_reply', keywords: ['breakfast', 'wifi', 'wi-fi', 'parking', 'pool', 'gym'] },\n];\n\n// \\b means \"word edge\", so 'fire' does not match 'fireplace'.\nconst contains = (text, keyword) => new RegExp(`\\\\b${keyword}\\\\b`).test(text);\n\n// A routine draft is only allowed when the message passes all three safety checks.\nconst concernWords = ['help', 'hurt', 'injured', 'sick', 'scared', 'unsafe', 'dangerous', 'missing', 'lost', 'taken', 'angry', 'furious', 'filthy', 'dirty', 'terrible', 'complaint', 'urgent', 'emergency'];\n\nfunction reasonForReview(text) {\n  const topics = rules.filter(rule => rule.route === 'suggested_reply' && rule.keywords.some(k => contains(text, k)));\n  const isRequest = text.includes('?') || contains(text, 'please') || contains(text, 'would like');\n\n  if (concernWords.some(word => contains(text, word))) return 'Contains a word that suggests a problem';\n  if (topics.length > 1) return 'Asks about more than one topic';\n  if (!isRequest) return 'Not clearly a question or request';\n  return null;\n}\n\nfunction classify({ message, is_valid }) {\n  if (!is_valid) {\n    return { category: 'invalid', route: 'staff_review', matched_keyword: null, review_reason: 'Message is blank or unreadable' };\n  }\n\n  const text = message.toLowerCase().replace(/’/g, \"'\");\n\n  for (const rule of rules) {\n    const match = rule.keywords.find(keyword => contains(text, keyword));\n    if (match) {\n      const reviewReason = rule.route === 'suggested_reply' ? reasonForReview(text) : null;\n      return {\n        category: rule.category,\n        route: reviewReason ? 'staff_review' : rule.route,\n        matched_keyword: match,\n        review_reason: reviewReason,\n      };\n    }\n  }\n\n  // No rule matched: a person decides.\n  return { category: 'unknown', route: 'staff_review', matched_keyword: null, review_reason: 'No rule matched' };\n}\n\nreturn $input.all().map(item => ({\n  json: { ...item.json, ...classify(item.json) },\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "id": "b315f93c-8369-4714-ae65-e06a7b529b60",
+      "name": "Classify"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Node 6: Draft reply. Write a draft for routine messages. Nothing is sent.\nconst templates = {\n  information: 'Thank you for your question. Our reception team will confirm the details for you shortly.',\n  housekeeping: 'Thank you for letting us know. We have received your housekeeping request, and our team will follow up with you.',\n  booking: 'Thank you for your request. It depends on availability, so our reception team will check and confirm with you.',\n};\n\nreturn $input.all().map(item => {\n  const firstName = (item.json.guest || 'Guest').split(' ')[0];\n  const text = templates[item.json.category];\n\n  return {\n    json: {\n      ...item.json,\n      draft_reply: text ? `Dear ${firstName},\\n\\n${text}\\n\\nKind regards,\\nReception` : null,\n      status: text ? 'awaiting_staff_approval' : 'needs_staff_reply',\n    },\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        864,
+        320
+      ],
+      "id": "d7df0383-2d4b-47af-933b-07cf4dd0a9aa",
+      "name": "Draft reply"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "urgent_staff_alert",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "4322e36c-ad51-4684-a7d2-0176bc3a66c1"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Urgent"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "91fbcdb2-e09a-4af3-929d-958ccc47e72c",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "staff_review",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Staff review"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "d945efcf-11fe-45ed-9128-fdbef804ce2e",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "suggested_reply",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Suggested reply"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": 1
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        672,
+        0
+      ],
+      "id": "32e20444-e0ca-47ee-9331-7571184e4229",
+      "name": "Route"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1cac9e1b-cced-4bdc-8ac4-e5e97d364233",
+              "name": "status",
+              "value": "urgent_staff_action_needed",
+              "type": "string"
+            },
+            {
+              "id": "58469248-7dee-4495-a42e-5d1b01a32e07",
+              "name": "staff_instruction",
+              "value": "Contact the duty manager immediately",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        912,
+        0
+      ],
+      "id": "02eb0d90-d286-438d-b2c4-72bb652f72b2",
+      "name": "Urgent alert"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a6ab1401-7545-4ae2-a006-e64882f1ad21",
+              "name": "status",
+              "value": "needs_staff_reply",
+              "type": "string"
+            },
+            {
+              "id": "4b3dbd12-2398-4515-a8f1-835fa6e3afe0",
+              "name": "staff_instruction",
+              "value": "Read the message and reply personally",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        928,
+        176
+      ],
+      "id": "17c4a801-a7c7-42b5-a0df-9c6f9a072215",
+      "name": "Staff review"
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.3,
+      "position": [
+        1296,
+        208
+      ],
+      "id": "eea9a780-2c20-4a28-b19a-815700467d0e",
+      "name": "Staff queue"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Node 10: Check results. Compare every result with the answer key.\nconst results = $input.all().map(item => item.json);\nconst loaded = $('Load test messages').all().map(item => item.json);\n\nconst failures = [];\nfor (const test of loaded) {\n  const matches = results.filter(result => result.id === test.id);\n\n  if (matches.length !== 1) {\n    failures.push(`${test.id}: expected 1 result, found ${matches.length}`);\n    continue;\n  }\n\n  const [result] = matches;\n  if (result.category !== test.expected_category || result.route !== test.expected_route) {\n    failures.push(`${test.id}: expected ${test.expected_category} / ${test.expected_route}, got ${result.category} / ${result.route}`);\n  }\n}\n\nreturn [{\n  json: {\n    verdict: failures.length === 0 ? 'ALL PASSED' : 'FAILED',\n    messages_loaded: loaded.length,\n    results_received: results.length,\n    passed: loaded.length - failures.length,\n    failed: failures.length,\n    failures,\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1488,
+        256
+      ],
+      "id": "2529f7a4-8ca4-4dc1-9fb0-96b819126ab4",
+      "name": "Check results"
+    }
+  ],
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Load test messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load test messages": {
+      "main": [
+        [
+          {
+            "node": "Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate": {
+      "main": [
+        [
+          {
+            "node": "Classify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify": {
+      "main": [
+        [
+          {
+            "node": "Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route": {
+      "main": [
+        [
+          {
+            "node": "Urgent alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Staff review",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Draft reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Urgent alert": {
+      "main": [
+        [
+          {
+            "node": "Staff queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Staff review": {
+      "main": [
+        [
+          {
+            "node": "Staff queue",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Draft reply": {
+      "main": [
+        [
+          {
+            "node": "Staff queue",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Staff queue": {
+      "main": [
+        [
+          {
+            "node": "Check results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "pinData": {},
+  "active": false
+}
